@@ -98,7 +98,7 @@ namespace ER
             return;
         }
 
-        if (isPlayerDead())
+        if (hideBarsOnPlayerDeath && playerDead)
         {
             Logger::log("Player is dead - not rendering bars", LogLevel::Debug);
             return;
@@ -431,22 +431,6 @@ namespace ER
         return isLoad || menuOpen;
     }
 
-    bool PostureBarUI::isPlayerDead()
-    {
-        if (!hideBarsOnPlayerDeath)
-            return false;
-
-        auto&& worldChar = (GameData::WorldChrMan*)RPM<uintptr_t>(g_Hooking->worldChrSignature);
-        if (!worldChar || !worldChar->playerArray[0] || !g_Hooking->GetChrInsFromHandleFunc)
-            return false;
-
-        auto&& chrIns = g_Hooking->GetChrInsFromHandleFunc(worldChar, &(*worldChar->playerArray[0])->handle);
-        if (!chrIns || !chrIns->chrModulelBag || !chrIns->chrModulelBag->statModule)
-            return false;
-
-        return chrIns->chrModulelBag->statModule->health <= 0;
-    }
-
     void PostureBarUI::updateUIBarStructs(uintptr_t moveMapStep, uintptr_t time)
     {
         updateUIBarStructsOriginal(moveMapStep, time);
@@ -465,9 +449,32 @@ namespace ER
             if (!called)
                 Logger::log("Failed to load in game structures", LogLevel::Warning);
             called = true;
+            g_postureUI->playerDead = false;
             return;
         }
         called = false;
+
+        if (hideBarsOnPlayerDeath)
+        {
+            bool dead = false;
+
+            // resolve player ChrIns with SEH-protected reads only, never dereference raw game pointers here
+            auto&& playerSlot = RPM<GameData::ChrIns**>((uintptr_t)&worldChar->playerArray[0]);
+            auto&& playerChr = playerSlot ? RPM<GameData::ChrIns*>((uintptr_t)playerSlot) : nullptr;
+            uint64_t handle = playerChr ? RPM<uint64_t>((uintptr_t)playerChr + offsetof(GameData::ChrIns, handle)) : 0;
+
+            if (handle != 0 && handle != __UINT64_MAX__)
+            {
+                auto&& chrIns = g_Hooking->GetChrInsFromHandleFunc(worldChar, &handle);
+                auto&& moduleBag = chrIns ? RPM<GameData::ChrModuleBag*>((uintptr_t)&chrIns->chrModulelBag) : nullptr;
+                auto&& statModule = moduleBag ? RPM<GameData::StatModule*>((uintptr_t)&moduleBag->statModule) : nullptr;
+
+                if (statModule)
+                    dead = RPM<int>((uintptr_t)&statModule->health) <= 0;
+            }
+
+            g_postureUI->playerDead = dead;
+        }
 
         if (PlayerPostureBarData::drawBar)
         {

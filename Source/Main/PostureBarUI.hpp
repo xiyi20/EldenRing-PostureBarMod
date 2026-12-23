@@ -289,13 +289,13 @@ namespace ER
         void drawCircle(const ImColor& color, const ImVec2& position, const ImVec2& size, float fillRatio);
 
         bool isMenuOpen();
-        bool isPlayerDead();
 
         // Hooked func on update of in game UI bars
         static void updateUIBarStructs(uintptr_t moveMapStep, uintptr_t time);
         static inline void (*updateUIBarStructsOriginal)(uintptr_t, uintptr_t);
 
         std::optional<PlayerPostureBarData> playerPostureBar = std::nullopt;
+        bool playerDead = false;
         std::array<std::optional<EntityPostureBarData>, ENTITY_CHR_ARRAY_LEN> entityPostureBars = make_array<std::optional<EntityPostureBarData>, ENTITY_CHR_ARRAY_LEN>(std::nullopt);
         std::array<std::optional<BossPostureBarData>, BOSS_CHR_ARRAY_LEN> bossPostureBars = make_array<std::optional<BossPostureBarData>, BOSS_CHR_ARRAY_LEN>(std::nullopt);
 
