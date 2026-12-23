@@ -205,6 +205,7 @@ bool loadIni()
         //                                        Experimental
         //-----------------------------------------------------------------------------------
         hideBarsOnMenu = ini["Experimental"].get("HideBarsOnMenu") == "true";
+        hideBarsOnPlayerDeath = ini["Experimental"].get("HideBarsOnPlayerDeath") == "true";
         PlayerPostureBarData::drawBar = ini["Experimental"].get("DrawBar") == "true";
         PlayerPostureBarData::barWidth = std::stof(ini["Experimental"].get("BarWidth"));
         PlayerPostureBarData::barHeight = std::stof(ini["Experimental"].get("BarHeight"));
@@ -316,6 +317,7 @@ bool loadIni()
     Logger::log("\t\tNextStatusBarDiffScreenY: " + std::to_string(EntityPostureBarData::nextStatusBarDiffScreenY));
     Logger::log("\tExperimental:");
     Logger::log("\t\tHideBarsOnMenu: " + std::to_string(hideBarsOnMenu));
+    Logger::log("\t\tHideBarsOnPlayerDeath: " + std::to_string(hideBarsOnPlayerDeath));
     Logger::log("\t\tDrawBar: " + std::to_string(PlayerPostureBarData::drawBar));
     Logger::log("\t\tBarWidth: " + std::to_string(PlayerPostureBarData::barWidth));
     Logger::log("\t\tBarHeight: " + std::to_string(PlayerPostureBarData::barHeight));
