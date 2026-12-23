@@ -27,6 +27,7 @@ namespace ER
     inline std::string dllPath = "";
 
     inline bool hideBarsOnMenu = true;
+    inline bool hideBarsOnPlayerDeath = true;
 }
 
 void MainThread();

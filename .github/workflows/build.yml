@@ -1,0 +1,45 @@
+name: Build and Package
+
+on:
+  push:
+    branches: [master, main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build Release x64
+        run: msbuild PostureBarMod.vcxproj /p:Configuration=Release /p:Platform=x64
+
+      - name: Package mod zip
+        shell: pwsh
+        run: |
+          $out = "out"
+          New-Item -ItemType Directory -Path $out | Out-Null
+          $dll = Get-ChildItem -Recurse -Filter "PostureBarMod.dll" | Where-Object { $_.FullName -match "Release" } | Select-Object -First 1
+          if (-not $dll) { Write-Error "PostureBarMod.dll not found"; exit 1 }
+          Copy-Item $dll.FullName $out
+          Copy-Item -Recurse Config $out\Config
+          Copy-Item -Recurse Resources $out\Resources
+          Compress-Archive -Path "$out\*" -DestinationPath "PostureBarMod.zip"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PostureBarMod
+          path: PostureBarMod.zip
+
+      - name: Create release (on tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: PostureBarMod.zip

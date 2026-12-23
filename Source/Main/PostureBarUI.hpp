@@ -289,6 +289,7 @@ namespace ER
         void drawCircle(const ImColor& color, const ImVec2& position, const ImVec2& size, float fillRatio);
 
         bool isMenuOpen();
+        bool isPlayerDead();
 
         // Hooked func on update of in game UI bars
         static void updateUIBarStructs(uintptr_t moveMapStep, uintptr_t time);

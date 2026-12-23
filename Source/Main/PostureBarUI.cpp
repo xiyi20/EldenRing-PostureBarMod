@@ -97,6 +97,12 @@ namespace ER
             Logger::log("Menu is open - not rendering bars", LogLevel::Debug);
             return;
         }
+
+        if (isPlayerDead())
+        {
+            Logger::log("Player is dead - not rendering bars", LogLevel::Debug);
+            return;
+        }
         
         if (PlayerPostureBarData::drawBar)
         {
@@ -423,6 +429,22 @@ namespace ER
         auto menuOpen = (RPM<uint32_t>(g_Hooking->menuState1) != __UINT32_MAX__ || RPM<uint32_t>(g_Hooking->menuState2) != __UINT32_MAX__ || RPM<uint32_t>(g_Hooking->menuState3) != __UINT32_MAX__);
 
         return isLoad || menuOpen;
+    }
+
+    bool PostureBarUI::isPlayerDead()
+    {
+        if (!hideBarsOnPlayerDeath)
+            return false;
+
+        auto&& worldChar = (GameData::WorldChrMan*)RPM<uintptr_t>(g_Hooking->worldChrSignature);
+        if (!worldChar || !worldChar->playerArray[0] || !g_Hooking->GetChrInsFromHandleFunc)
+            return false;
+
+        auto&& chrIns = g_Hooking->GetChrInsFromHandleFunc(worldChar, &(*worldChar->playerArray[0])->handle);
+        if (!chrIns || !chrIns->chrModulelBag || !chrIns->chrModulelBag->statModule)
+            return false;
+
+        return chrIns->chrModulelBag->statModule->health <= 0;
     }
 
     void PostureBarUI::updateUIBarStructs(uintptr_t moveMapStep, uintptr_t time)
