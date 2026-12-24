@@ -64,6 +64,19 @@ namespace ER
         bool IsValueZeroOrLess() { return value <= 0; }
     };
 
+    // Fixed size storage indexed by EERDataType, replaces std::map lookups on per frame paths
+    template<typename T>
+    struct EERDataArray
+    {
+        static constexpr size_t Count = static_cast<size_t>(EERDataType::MAX);
+        std::array<T, Count> values{};
+
+        T& operator[](EERDataType key) { return values[static_cast<size_t>(key)]; }
+        const T& operator[](EERDataType key) const { return values[static_cast<size_t>(key)]; }
+        T& operator[](size_t key) { return values[key]; }
+        const T& operator[](size_t key) const { return values[key]; }
+    };
+
     struct PlayerPostureBarData
     {
         float maxStagger = 0.0f;
@@ -94,7 +107,7 @@ namespace ER
         bool isStamina = false;
         bool isVisible = false;
 
-        std::map<EERDataType, BarData> barDatas = make_map<EERDataType, BarData>();
+        EERDataArray<BarData> barDatas;
 
         // Stagger reset
         float previousStagger = 1.0f; // set to 1, as 0 would conflict with checking for posture break
@@ -122,7 +135,7 @@ namespace ER
         static inline float nextStatusBarDiffScreenX = 50.0f;
         static inline float nextStatusBarDiffScreenY = 0.0f;
 
-        static inline std::map<EERDataType, bool> drawBar = make_map<EERDataType, bool>();
+        static inline EERDataArray<bool> drawBar = {};
 
 #ifdef DEBUGLOG
         void LogDebug();
@@ -144,7 +157,7 @@ namespace ER
         std::chrono::steady_clock::time_point gameUiUpdateTimePoint{};
         std::chrono::steady_clock::time_point gamePreviousUiUpdateTimePoint{};
 
-        std::map<EERDataType, BarData> barDatas = make_map<EERDataType, BarData>();
+        EERDataArray<BarData> barDatas;
 
         // Stagger reset
         float previousStagger = 1.0f; // set to 1, as 0 would conflict with checking for posture break
@@ -177,7 +190,7 @@ namespace ER
         static inline float nextStatusBarDiffScreenX = 25.0f;
         static inline float nextStatusBarDiffScreenY = 0.0f;
 
-        static inline std::map<EERDataType, bool> drawBar = make_map<EERDataType, bool>();
+        static inline EERDataArray<bool> drawBar = {};
 
 #ifdef DEBUGLOG
         void LogDebug();
@@ -303,6 +316,9 @@ namespace ER
         TextureBar bossBarTexture;
         TextureCircle circleTexture;
         bool textureBarInit = false;
+
+        bool menuOpenCached = false;
+        std::chrono::steady_clock::time_point menuLastCheck{};
     };
 
     inline std::unique_ptr<PostureBarUI> g_postureUI;

@@ -93,16 +93,10 @@ namespace ER
         }
 
         if (isMenuOpen())
-        {
-            Logger::log("Menu is open - not rendering bars", LogLevel::Debug);
             return;
-        }
 
         if (hideBarsOnPlayerDeath && playerDead)
-        {
-            Logger::log("Player is dead - not rendering bars", LogLevel::Debug);
             return;
-        }
         
         if (PlayerPostureBarData::drawBar)
         {
@@ -425,10 +419,21 @@ namespace ER
         if (!hideBarsOnMenu)
             return false;
 
+        // menu state changes far slower than frame rate, re-check at most every 100ms
+        auto&& now = std::chrono::steady_clock::now();
+        if (now - menuLastCheck < std::chrono::milliseconds(100))
+            return menuOpenCached;
+        menuLastCheck = now;
+
         auto isLoad = RPM<bool>(g_Hooking->isLoading);
         auto menuOpen = (RPM<uint32_t>(g_Hooking->menuState1) != __UINT32_MAX__ || RPM<uint32_t>(g_Hooking->menuState2) != __UINT32_MAX__ || RPM<uint32_t>(g_Hooking->menuState3) != __UINT32_MAX__);
 
-        return isLoad || menuOpen;
+        auto open = isLoad || menuOpen;
+        if (open != menuOpenCached)
+            Logger::log(open ? "Menu is open - not rendering bars" : "Menu closed - rendering bars", LogLevel::Debug);
+
+        menuOpenCached = open;
+        return open;
     }
 
     void PostureBarUI::updateUIBarStructs(uintptr_t moveMapStep, uintptr_t time)
@@ -436,12 +441,16 @@ namespace ER
         updateUIBarStructsOriginal(moveMapStep, time);
 #ifdef DEBUGLOG
         try
-        {
+        {   
 #endif // DEBUGLOG
         Logger::log("Entered updateUIBarStructs", LogLevel::Debug);
 
         auto&& worldChar = (GameData::WorldChrMan*)RPM<uintptr_t>(g_Hooking->worldChrSignature);
         auto&& feMan = (GameData::CSFeManImp*)RPM<uintptr_t>(g_Hooking->CSFeManSignature);
+
+        // cached resolution of the player module bag, refreshed only when the player handle changes
+        static uint64_t playerHandleCached = __UINT64_MAX__;
+        static GameData::ChrModuleBag* playerModuleBagCached = nullptr;
 
         static bool called = false;
         if (!worldChar || !feMan || !g_Hooking->GetChrInsFromHandleFunc)
@@ -450,35 +459,46 @@ namespace ER
                 Logger::log("Failed to load in game structures", LogLevel::Warning);
             called = true;
             g_postureUI->playerDead = false;
+            playerHandleCached = __UINT64_MAX__;
+            playerModuleBagCached = nullptr;
             return;
         }
         called = false;
 
+        // resolve player ChrIns with SEH-protected reads only, never dereference raw game pointers here
+        auto&& playerSlot = RPM<GameData::ChrIns**>((uintptr_t)&worldChar->playerArray[0]);
+        auto&& playerChr = playerSlot ? RPM<GameData::ChrIns*>((uintptr_t)playerSlot) : nullptr;
+        uint64_t playerHandle = playerChr ? RPM<uint64_t>((uintptr_t)playerChr + offsetof(GameData::ChrIns, handle)) : 0;
+
+        if (playerHandle == 0 || playerHandle == __UINT64_MAX__)
+        {
+            playerHandleCached = __UINT64_MAX__;
+            playerModuleBagCached = nullptr;
+        }
+        else if (playerHandle != playerHandleCached)
+        {
+            playerHandleCached = playerHandle;
+            auto&& chrIns = g_Hooking->GetChrInsFromHandleFunc(worldChar, &playerHandle);
+            playerModuleBagCached = chrIns ? RPM<GameData::ChrModuleBag*>((uintptr_t)&chrIns->chrModulelBag) : nullptr;
+        }
+
         if (hideBarsOnPlayerDeath)
         {
-            bool dead = false;
+            auto&& statModule = playerModuleBagCached ? RPM<GameData::StatModule*>((uintptr_t)&playerModuleBagCached->statModule) : nullptr;
+            auto&& dead = statModule ? RPM<int>((uintptr_t)&statModule->health) <= 0 : false;
 
-            // resolve player ChrIns with SEH-protected reads only, never dereference raw game pointers here
-            auto&& playerSlot = RPM<GameData::ChrIns**>((uintptr_t)&worldChar->playerArray[0]);
-            auto&& playerChr = playerSlot ? RPM<GameData::ChrIns*>((uintptr_t)playerSlot) : nullptr;
-            uint64_t handle = playerChr ? RPM<uint64_t>((uintptr_t)playerChr + offsetof(GameData::ChrIns, handle)) : 0;
-
-            if (handle != 0 && handle != __UINT64_MAX__)
-            {
-                auto&& chrIns = g_Hooking->GetChrInsFromHandleFunc(worldChar, &handle);
-                auto&& moduleBag = chrIns ? RPM<GameData::ChrModuleBag*>((uintptr_t)&chrIns->chrModulelBag) : nullptr;
-                auto&& statModule = moduleBag ? RPM<GameData::StatModule*>((uintptr_t)&moduleBag->statModule) : nullptr;
-
-                if (statModule)
-                    dead = RPM<int>((uintptr_t)&statModule->health) <= 0;
-            }
+            if (dead != g_postureUI->playerDead)
+                Logger::log(dead ? "Player is dead - not rendering bars" : "Player is alive - rendering bars", LogLevel::Debug);
 
             g_postureUI->playerDead = dead;
         }
 
         if (PlayerPostureBarData::drawBar)
         {
-            if (auto&& chrIns = g_Hooking->GetChrInsFromHandleFunc(worldChar, &(*worldChar->playerArray[0])->handle); chrIns && chrIns->chrModulelBag->staggerModule->staggerMax > 0.0f)
+            auto&& staggerModule = playerModuleBagCached ? RPM<GameData::StaggerModule*>((uintptr_t)&playerModuleBagCached->staggerModule) : nullptr;
+            auto&& staggerMax = staggerModule ? RPM<float>((uintptr_t)&staggerModule->staggerMax) : 0.0f;
+
+            if (staggerMax > 0.0f)
             {
                 auto&& previousPlayerPostureBarData = g_postureUI->playerPostureBar;
 
@@ -486,8 +506,8 @@ namespace ER
 
                 PlayerPostureBarData playerPostureBarData;
 
-                playerPostureBarData.maxStagger = chrIns->chrModulelBag->staggerModule->staggerMax;
-                playerPostureBarData.stagger = chrIns->chrModulelBag->staggerModule->stagger;
+                playerPostureBarData.maxStagger = staggerMax;
+                playerPostureBarData.stagger = RPM<float>((uintptr_t)&staggerModule->stagger);
 
                 if (previousPlayerPostureBarData)
                 {
@@ -710,11 +730,12 @@ namespace ER
         Logger::log("\tisStamina: " + std::to_string(isStamina));
         Logger::log("\tisVisible: " + std::to_string(isVisible));
         Logger::log("\tbarDatas: ");
-        for (std::pair<EERDataType, BarData> barEntry : barDatas)
+        for (size_t i = 0; i < EERDataArray<BarData>::Count; ++i)
         {
-            Logger::log("\t\t" + to_string(barEntry.first) + ":");
-            Logger::log("\t\tvalue:" + std::to_string(barEntry.second.value));
-            Logger::log("\t\tmaxValue:" + std::to_string(barEntry.second.maxValue));
+            auto& barEntry = barDatas[i];
+            Logger::log("\t\t" + to_string(static_cast<EERDataType>(i)) + ":");
+            Logger::log("\t\tvalue:" + std::to_string(barEntry.value));
+            Logger::log("\t\tmaxValue:" + std::to_string(barEntry.maxValue));
         }
         Logger::log("\tpreviousStagger: " + std::to_string(previousStagger));
         Logger::log("\tisResetStagger: " + std::to_string(isResetStagger));
@@ -738,11 +759,12 @@ namespace ER
         Logger::log("\tgameUiUpdateTimePoint: " + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(gameUiUpdateTimePoint.time_since_epoch()).count()));
         Logger::log("\tgamePreviousUiUpdateTimePoint: " + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(gamePreviousUiUpdateTimePoint.time_since_epoch()).count()));
         Logger::log("\tbarDatas: ");
-        for (std::pair<EERDataType, BarData> barEntry : barDatas)
+        for (size_t i = 0; i < EERDataArray<BarData>::Count; ++i)
         {
-            Logger::log("\t\t" + to_string(barEntry.first) + ":");
-            Logger::log("\t\tvalue:" + std::to_string(barEntry.second.value));
-            Logger::log("\t\tmaxValue:" + std::to_string(barEntry.second.maxValue));
+            auto& barEntry = barDatas[i];
+            Logger::log("\t\t" + to_string(static_cast<EERDataType>(i)) + ":");
+            Logger::log("\t\tvalue:" + std::to_string(barEntry.value));
+            Logger::log("\t\tmaxValue:" + std::to_string(barEntry.maxValue));
         }
         Logger::log("\tpreviousStagger: " + std::to_string(previousStagger));
         Logger::log("\tisResetStagger: " + std::to_string(isResetStagger));
