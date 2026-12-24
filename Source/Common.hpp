@@ -81,14 +81,6 @@ constexpr auto make_array(T value) -> std::array<T, N>
     return a;
 }
 
-template <typename EnumType, typename Value>
-std::map<EnumType, Value> make_map() {
-    std::map<EnumType, Value> m;
-    for (size_t i = 0; i < static_cast<size_t>(EnumType::MAX); ++i)
-        m[static_cast<EnumType>(i)] = Value();
-    return m;
-}
-
 inline std::vector<std::string> splitString(const std::string& inputString, const std::string& delimiter)
 {
     std::regex re(delimiter);
