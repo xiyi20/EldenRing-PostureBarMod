@@ -448,10 +448,6 @@ namespace ER
         auto&& worldChar = (GameData::WorldChrMan*)RPM<uintptr_t>(g_Hooking->worldChrSignature);
         auto&& feMan = (GameData::CSFeManImp*)RPM<uintptr_t>(g_Hooking->CSFeManSignature);
 
-        // cached resolution of the player module bag, refreshed only when the player handle changes
-        static uint64_t playerHandleCached = __UINT64_MAX__;
-        static GameData::ChrModuleBag* playerModuleBagCached = nullptr;
-
         static bool called = false;
         if (!worldChar || !feMan || !g_Hooking->GetChrInsFromHandleFunc)
         {
@@ -459,32 +455,26 @@ namespace ER
                 Logger::log("Failed to load in game structures", LogLevel::Warning);
             called = true;
             g_postureUI->playerDead = false;
-            playerHandleCached = __UINT64_MAX__;
-            playerModuleBagCached = nullptr;
             return;
         }
         called = false;
 
-        // resolve player ChrIns with SEH-protected reads only, never dereference raw game pointers here
+        // resolve player ChrIns fresh every tick, with SEH-protected reads only; never cache game pointers,
+        // a stale cached pointer would raise an access violation (very expensive) on every read
         auto&& playerSlot = RPM<GameData::ChrIns**>((uintptr_t)&worldChar->playerArray[0]);
         auto&& playerChr = playerSlot ? RPM<GameData::ChrIns*>((uintptr_t)playerSlot) : nullptr;
         uint64_t playerHandle = playerChr ? RPM<uint64_t>((uintptr_t)playerChr + offsetof(GameData::ChrIns, handle)) : 0;
+        GameData::ChrModuleBag* playerModuleBag = nullptr;
 
-        if (playerHandle == 0 || playerHandle == __UINT64_MAX__)
+        if (playerHandle != 0 && playerHandle != __UINT64_MAX__)
         {
-            playerHandleCached = __UINT64_MAX__;
-            playerModuleBagCached = nullptr;
-        }
-        else if (playerHandle != playerHandleCached)
-        {
-            playerHandleCached = playerHandle;
             auto&& chrIns = g_Hooking->GetChrInsFromHandleFunc(worldChar, &playerHandle);
-            playerModuleBagCached = chrIns ? RPM<GameData::ChrModuleBag*>((uintptr_t)&chrIns->chrModulelBag) : nullptr;
+            playerModuleBag = chrIns ? RPM<GameData::ChrModuleBag*>((uintptr_t)&chrIns->chrModulelBag) : nullptr;
         }
 
         if (hideBarsOnPlayerDeath)
         {
-            auto&& statModule = playerModuleBagCached ? RPM<GameData::StatModule*>((uintptr_t)&playerModuleBagCached->statModule) : nullptr;
+            auto&& statModule = playerModuleBag ? RPM<GameData::StatModule*>((uintptr_t)&playerModuleBag->statModule) : nullptr;
             auto&& dead = statModule ? RPM<int>((uintptr_t)&statModule->health) <= 0 : false;
 
             if (dead != g_postureUI->playerDead)
@@ -495,7 +485,7 @@ namespace ER
 
         if (PlayerPostureBarData::drawBar)
         {
-            auto&& staggerModule = playerModuleBagCached ? RPM<GameData::StaggerModule*>((uintptr_t)&playerModuleBagCached->staggerModule) : nullptr;
+            auto&& staggerModule = playerModuleBag ? RPM<GameData::StaggerModule*>((uintptr_t)&playerModuleBag->staggerModule) : nullptr;
             auto&& staggerMax = staggerModule ? RPM<float>((uintptr_t)&staggerModule->staggerMax) : 0.0f;
 
             if (staggerMax > 0.0f)
