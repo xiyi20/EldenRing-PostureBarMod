@@ -97,6 +97,11 @@ namespace ER
 
         if (hideBarsOnPlayerDeath && playerDead)
             return;
+
+        // game stops refreshing UI bar data during cutscenes / when its HUD is hidden,
+        // cached bars would otherwise persist and render over the cutscene
+        if (hideBarsOnCutscene && std::chrono::steady_clock::now() - lastGameUpdate > std::chrono::milliseconds(500))
+            return;
         
         if (PlayerPostureBarData::drawBar)
         {
@@ -439,6 +444,7 @@ namespace ER
     void PostureBarUI::updateUIBarStructs(uintptr_t moveMapStep, uintptr_t time)
     {
         updateUIBarStructsOriginal(moveMapStep, time);
+        g_postureUI->lastGameUpdate = std::chrono::steady_clock::now();
 #ifdef DEBUGLOG
         try
         {   

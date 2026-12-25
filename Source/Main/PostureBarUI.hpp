@@ -319,6 +319,7 @@ namespace ER
 
         bool menuOpenCached = false;
         std::chrono::steady_clock::time_point menuLastCheck{};
+        std::chrono::steady_clock::time_point lastGameUpdate{};
     };
 
     inline std::unique_ptr<PostureBarUI> g_postureUI;
