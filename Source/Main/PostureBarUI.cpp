@@ -98,9 +98,8 @@ namespace ER
         if (playerDead)
             return;
 
-        // inCutscene: player locked in a scripted cutscene animation (phase transitions);
-        // timeout: game stopped refreshing UI bar data (avoids bars persisting after fights)
-        if (inCutscene || std::chrono::steady_clock::now() - lastGameUpdate > std::chrono::milliseconds(500))
+        // inCutscene: the game's own HUD is hidden (real cinematic) - see gate in updateUIBarStructs
+        if (inCutscene)
             return;
         
         if (PlayerPostureBarData::drawBar)
@@ -524,7 +523,6 @@ namespace ER
     void PostureBarUI::updateUIBarStructs(uintptr_t moveMapStep, uintptr_t time)
     {
         updateUIBarStructsOriginal(moveMapStep, time);
-        g_postureUI->lastGameUpdate = std::chrono::steady_clock::now();
 #ifdef DEBUGLOG
         try
         {   
@@ -561,42 +559,20 @@ namespace ER
         if (cutsceneProbe)
             g_postureUI->probeCutsceneState(worldChar, feMan, playerModuleBag);
 
-        // Cutscene detection. hud_state==HideAll never fires during boss cutscenes on 2.7.2
-        // (verified via probe: hud stays 3 while the transition plays), so the primary signal is
-        // the player being locked into scripted animations of the 25030000 series. Multi-stage
-        // transitions (Godrick) alternate scripted windows with free windows where the boss is
-        // invincible: keep hiding for a grace period; a changed boss hp proves combat is live again.
-        auto&& hudState = RPM<uint8_t>((uintptr_t)feMan + 0x78);
-        auto&& playerAnim = readCurrentAnimation(playerModuleBag);
-        bool animInCutsceneRange = playerAnim >= 25000000 && playerAnim < 26000000;
-        bool cutsceneNow = hudState == 0 || animInCutsceneRange;
+        // Cutscene gate: strictly the game's own HUD visibility state. CSMenuManImp::ui_states
+        // (menu_man at CSFeManImp+0x18, ui_states at CSMenuManImp+0x90; 1 byte per element,
+        // bit0=created, bit1=visible). Elements 7/18/26 are the player HUD widgets and all lose
+        // the visible bit only while a real cinematic plays (verified via probe on 2.7.2).
+        auto&& menuMan = RPM<uintptr_t>((uintptr_t)feMan + 0x18);
+        bool cutscene = false;
 
-        int bossHp = INT_MIN;
-        for (IndexType i = 0; i < BOSS_CHR_ARRAY_LEN; i++)
+        if (menuMan)
         {
-            auto&& entityHandle = feMan->bossHpBars[i].bossHandle;
-            if (entityHandle == __UINT64_MAX__)
-                continue;
-
-            auto&& chrIns = g_Hooking->GetChrInsFromHandleFunc(worldChar, &entityHandle);
-            auto&& moduleBag = chrIns ? RPM<GameData::ChrModuleBag*>((uintptr_t)&chrIns->chrModulelBag) : nullptr;
-            auto&& statModule = moduleBag ? RPM<GameData::StatModule*>((uintptr_t)&moduleBag->statModule) : nullptr;
-            if (statModule)
-                bossHp = RPM<int>((uintptr_t)&statModule->health);
-            break;
+            auto&& s7 = RPM<uint8_t>(menuMan + 0x90 + 7);
+            auto&& s18 = RPM<uint8_t>(menuMan + 0x90 + 18);
+            auto&& s26 = RPM<uint8_t>(menuMan + 0x90 + 26);
+            cutscene = s7 != 0 && s18 != 0 && s26 != 0 && (s7 & 2) == 0 && (s18 & 2) == 0 && (s26 & 2) == 0;
         }
-
-        auto&& now = std::chrono::steady_clock::now();
-        if (cutsceneNow)
-            g_postureUI->cutsceneLastSeen = now;
-
-        bool bossHpChanged = bossHp != g_postureUI->lastBossHp && bossHp != INT_MIN && g_postureUI->lastBossHp != INT_MIN;
-        if (bossHpChanged && !cutsceneNow)
-            g_postureUI->cutsceneLastSeen = std::chrono::steady_clock::time_point{};
-        g_postureUI->lastBossHp = bossHp;
-
-        bool cutscene = cutsceneNow ||
-            (g_postureUI->cutsceneLastSeen != std::chrono::steady_clock::time_point{} && now - g_postureUI->cutsceneLastSeen < std::chrono::seconds(12));
 
         if (cutscene != g_postureUI->inCutscene)
             Logger::log(cutscene ? "Cutscene detected - not rendering bars" : "Cutscene ended - rendering bars");
