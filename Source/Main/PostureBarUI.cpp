@@ -428,12 +428,6 @@ namespace ER
         return animModule ? RPM<int>((uintptr_t)&animModule->currentAnimation) : 0;
     }
 
-    int readCurrentAnimation(GameData::ChrIns* chrIns)
-    {
-        auto&& moduleBag = chrIns ? RPM<GameData::ChrModuleBag*>((uintptr_t)&chrIns->chrModulelBag) : nullptr;
-        return readCurrentAnimation(moduleBag);
-    }
-
     bool PostureBarUI::isMenuOpen()
     {
         if (!hideBarsOnMenu)
@@ -471,6 +465,8 @@ namespace ER
 
         std::string line = "Snap pAnim=" + std::to_string(readCurrentAnimation(playerModuleBag));
 
+        static const char* hexDigits = "0123456789ABCDEF";
+
         for (IndexType i = 0; i < BOSS_CHR_ARRAY_LEN; i++)
         {
             auto&& bar = feMan->bossHpBars[i];
@@ -480,12 +476,25 @@ namespace ER
                 continue;
             }
 
+            // full raw struct snapshot: diffing the cutscene window against normal combat
+            // reveals which offset actually tracks the game's own bar visibility
+            auto&& raw = RPM<GameData::BossHpBar>((uintptr_t)&feMan->bossHpBars[i]);
+            std::string hex;
+            auto&& bytes = reinterpret_cast<const uint8_t*>(&raw);
+            for (size_t b = 0; b < sizeof(raw); ++b)
+            {
+                hex += hexDigits[bytes[b] >> 4];
+                hex += hexDigits[bytes[b] & 0xF];
+            }
+
             auto&& chrIns = g_Hooking->GetChrInsFromHandleFunc(worldChar, &bar.bossHandle);
+            auto&& moduleBag = chrIns ? RPM<GameData::ChrModuleBag*>((uintptr_t)&chrIns->chrModulelBag) : nullptr;
+            auto&& statModule = moduleBag ? RPM<GameData::StatModule*>((uintptr_t)&moduleBag->statModule) : nullptr;
+
             line += " | b" + std::to_string(i) +
-                " anim=" + std::to_string(readCurrentAnimation(chrIns)) +
-                " id=" + std::to_string(bar.displayId) +
-                " time=" + std::to_string((int)(bar.displayTime * 100)) +
-                " dmg=" + std::to_string(bar.currentDisplayDamage);
+                " anim=" + std::to_string(readCurrentAnimation(moduleBag)) +
+                " hp=" + std::to_string(statModule ? RPM<int>((uintptr_t)&statModule->health) : 0) +
+                " raw=" + hex;
         }
 
         line += " m=";
@@ -613,15 +622,10 @@ namespace ER
                 bossPostureBarData.displayId = feMan->bossHpBars[i].displayId;
                 bossPostureBarData.isStamina = BossPostureBarData::useStaminaForNPC && chrIns->modelNumber == 0;
 
-                // the game's own boss bar display state is the reliable cutscene signal: displayTime
-                // only counts while the game shows its bar and stays 0 during cutscenes; a short
-                // grace period avoids flicker when displayTime resets between damage events
-                if (feMan->bossHpBars[i].displayTime > 0.0f)
-                    g_postureUI->bossBarLastShown[i] = timePoint;
-
-                auto&& barShownRecently = timePoint - g_postureUI->bossBarLastShown[i] < std::chrono::milliseconds(1000);
-
-                bossPostureBarData.isVisible = chrIns->chrModulelBag->statModule->health > 0 && (!hideBarsOnCutscene || barShownRecently);
+                // note: displayTime is a damage-flash timer, not a visibility flag (the game
+                // re-shows its bar after cutscenes while displayTime stays 0); the raw struct
+                // dump in the probe is meant to identify the real visibility field
+                bossPostureBarData.isVisible = chrIns->chrModulelBag->statModule->health > 0;
 
                 bossPostureBarData.barDatas[EERDataType::Stagger].SetValue(chrIns->chrModulelBag->staggerModule->stagger, chrIns->chrModulelBag->staggerModule->staggerMax);
                 bossPostureBarData.barDatas[EERDataType::Stamina].SetValue(chrIns->chrModulelBag->statModule->stamina, chrIns->chrModulelBag->statModule->staminaMax);

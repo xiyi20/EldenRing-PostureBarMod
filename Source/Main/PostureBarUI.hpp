@@ -325,7 +325,6 @@ namespace ER
         std::chrono::steady_clock::time_point menuLastCheck{};
         std::chrono::steady_clock::time_point lastGameUpdate{};
         std::chrono::steady_clock::time_point probeLastSample{};
-        std::array<std::chrono::steady_clock::time_point, BOSS_CHR_ARRAY_LEN> bossBarLastShown{};
     };
 
     inline std::unique_ptr<PostureBarUI> g_postureUI;
