@@ -304,8 +304,22 @@ namespace ER
 
         bool isMenuOpen();
 
-        // logs every state change of candidate cutscene signals, to find a reliable gate
-        void probeCutsceneState(GameData::CSFeManImp* feMan, GameData::ChrModuleBag* playerModuleBag);
+        // on-screen overlay of candidate cutscene signals (no file I/O), to find a reliable gate from screenshots
+        struct CutsceneProbeState
+        {
+            uint64_t bossHandle[BOSS_CHR_ARRAY_LEN] = {};
+            int bossDisplayId[BOSS_CHR_ARRAY_LEN] = {};
+            float bossDisplayTime[BOSS_CHR_ARRAY_LEN] = {};
+            int bossDamage[BOSS_CHR_ARRAY_LEN] = {};
+            uint32_t menu[3] = {};
+            int playerHealth = 0;
+            bool loading = false;
+            bool valid = false;
+        };
+
+        CutsceneProbeState probeState;
+        void updateProbeState(GameData::CSFeManImp* feMan, GameData::ChrModuleBag* playerModuleBag);
+        void drawProbeOverlay();
 
         // Hooked func on update of in game UI bars
         static void updateUIBarStructs(uintptr_t moveMapStep, uintptr_t time);
@@ -324,7 +338,6 @@ namespace ER
         bool menuOpenCached = false;
         std::chrono::steady_clock::time_point menuLastCheck{};
         std::chrono::steady_clock::time_point lastGameUpdate{};
-        std::chrono::steady_clock::time_point lastProbeCheck{};
     };
 
     inline std::unique_ptr<PostureBarUI> g_postureUI;
