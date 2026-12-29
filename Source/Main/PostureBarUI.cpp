@@ -446,8 +446,12 @@ namespace ER
             return menuOpenCached;
         menuLastCheck = now;
 
-        auto isLoad = RPM<bool>(g_Hooking->isLoading);
-        auto menuOpen = (RPM<uint32_t>(g_Hooking->menuState1) != __UINT32_MAX__ || RPM<uint32_t>(g_Hooking->menuState2) != __UINT32_MAX__ || RPM<uint32_t>(g_Hooking->menuState3) != __UINT32_MAX__);
+        // guard addresses whose signature scan failed: reading address 0 raises an access
+        // violation on every call, and repeated SEH dispatch on the game thread causes visible hitches
+        auto isLoad = g_Hooking->isLoading && RPM<bool>(g_Hooking->isLoading);
+        auto menuOpen = (g_Hooking->menuState1 && RPM<uint32_t>(g_Hooking->menuState1) != __UINT32_MAX__) ||
+            (g_Hooking->menuState2 && RPM<uint32_t>(g_Hooking->menuState2) != __UINT32_MAX__) ||
+            (g_Hooking->menuState3 && RPM<uint32_t>(g_Hooking->menuState3) != __UINT32_MAX__);
 
         auto open = isLoad || menuOpen;
         if (open != menuOpenCached)
@@ -459,72 +463,38 @@ namespace ER
 
     void PostureBarUI::probeCutsceneState(GameData::WorldChrMan* worldChar, GameData::CSFeManImp* feMan, GameData::ChrModuleBag* playerModuleBag)
     {
-        // sample at most twice per second: some of these fields change every tick during
-        // normal gameplay and every log line is a synchronous file write on the game thread
+        // compact periodic snapshot (2Hz) instead of change-only logs: correlating signals
+        // with a cutscene requires a timeline, and every line is a synchronous file write
         auto&& now = std::chrono::steady_clock::now();
         if (now - probeLastSample < std::chrono::milliseconds(500))
             return;
         probeLastSample = now;
 
-        static int ids[BOSS_CHR_ARRAY_LEN] = { INT_MIN, INT_MIN, INT_MIN };
-        static bool shown[BOSS_CHR_ARRAY_LEN] = { false, false, false };
-        static float times[BOSS_CHR_ARRAY_LEN] = { -1.0f, -1.0f, -1.0f };
-        static int bossAnims[BOSS_CHR_ARRAY_LEN] = { INT_MIN, INT_MIN, INT_MIN };
-        static uint32_t menus[3] = { 0, 0, 0 };
-        static bool loading = false;
-        static int playerAnim = INT_MIN;
+        std::string line = "Snap pAnim=" + std::to_string(readCurrentAnimation(playerModuleBag));
 
         for (IndexType i = 0; i < BOSS_CHR_ARRAY_LEN; i++)
         {
             auto&& bar = feMan->bossHpBars[i];
             if (bar.bossHandle == __UINT64_MAX__)
-                continue;
-
-            // displayTime runs continuously while the bar is up: only report crossings to/from hidden
-            auto&& isShown = bar.displayTime > 0.0f;
-            if (bar.displayId != ids[i] || isShown != shown[i])
             {
-                Logger::log("Probe bossBar[" + std::to_string(i) + "]: displayId " + std::to_string(ids[i]) + " -> " + std::to_string(bar.displayId) +
-                    ", displayTime " + std::to_string(times[i]) + " -> " + std::to_string(bar.displayTime) +
-                    ", displayDamage " + std::to_string(bar.currentDisplayDamage));
-
-                ids[i] = bar.displayId;
-                shown[i] = isShown;
-                times[i] = bar.displayTime;
+                line += " | b" + std::to_string(i) + "=-";
+                continue;
             }
 
             auto&& chrIns = g_Hooking->GetChrInsFromHandleFunc(worldChar, &bar.bossHandle);
-            auto&& anim = readCurrentAnimation(chrIns);
-            if (anim != bossAnims[i])
-            {
-                Logger::log("Probe bossAnimation[" + std::to_string(i) + "]: " + std::to_string(bossAnims[i]) + " -> " + std::to_string(anim));
-                bossAnims[i] = anim;
-            }
+            line += " | b" + std::to_string(i) +
+                " anim=" + std::to_string(readCurrentAnimation(chrIns)) +
+                " id=" + std::to_string(bar.displayId) +
+                " time=" + std::to_string((int)(bar.displayTime * 100)) +
+                " dmg=" + std::to_string(bar.currentDisplayDamage);
         }
 
-        uint32_t curMenus[3] = { RPM<uint32_t>(g_Hooking->menuState1), RPM<uint32_t>(g_Hooking->menuState2), RPM<uint32_t>(g_Hooking->menuState3) };
-        for (int m = 0; m < 3; m++)
-        {
-            if (curMenus[m] != menus[m])
-            {
-                Logger::log("Probe menuState" + std::to_string(m + 1) + ": " + std::to_string(menus[m]) + " -> " + std::to_string(curMenus[m]));
-                menus[m] = curMenus[m];
-            }
-        }
+        line += " m=";
+        for (uintptr_t addr : { g_Hooking->menuState1, g_Hooking->menuState2, g_Hooking->menuState3 })
+            line += std::to_string(addr ? RPM<uint32_t>(addr) : 0) + ",";
+        line += " load=" + std::to_string(g_Hooking->isLoading && RPM<bool>(g_Hooking->isLoading));
 
-        auto&& isLoad = RPM<bool>(g_Hooking->isLoading);
-        if (isLoad != loading)
-        {
-            Logger::log("Probe isLoading: " + std::to_string(loading) + " -> " + std::to_string(isLoad));
-            loading = isLoad;
-        }
-
-        auto&& anim = readCurrentAnimation(playerModuleBag);
-        if (anim != playerAnim)
-        {
-            Logger::log("Probe playerAnimation: " + std::to_string(playerAnim) + " -> " + std::to_string(anim));
-            playerAnim = anim;
-        }
+        Logger::log(line);
     }
 
     void PostureBarUI::updateUIBarStructs(uintptr_t moveMapStep, uintptr_t time)

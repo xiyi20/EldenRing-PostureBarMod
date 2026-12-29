@@ -45,7 +45,8 @@ namespace ER
 
         if (logFile.good())
         {
-            logFile << locationText(location) << logLevelText(logLevel) << msg << "\n";
+            auto&& ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - startTime).count();
+            logFile << "[" << ms << "] " << locationText(location) << logLevelText(logLevel) << msg << "\n";
 
             // synchronous flush on every line stalls the game thread when logs are frequent;
             // only warnings and errors need to survive an immediate crash

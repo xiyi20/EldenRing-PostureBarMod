@@ -31,5 +31,6 @@ namespace ER
         static inline bool useLogger = false;
         static inline std::mutex loggerMutex;
         static inline std::chrono::steady_clock::time_point lastFlush{};
+        static inline std::chrono::steady_clock::time_point startTime{ std::chrono::steady_clock::now() };
     };
 }
