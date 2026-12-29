@@ -501,6 +501,23 @@ namespace ER
             line += std::to_string(addr ? RPM<uint32_t>(addr) : 0) + ",";
         line += " load=" + std::to_string(g_Hooking->isLoading && RPM<bool>(g_Hooking->isLoading));
 
+        // CSMenuManImp::ui_states (layout from eldenring-rs): menu_man at CSFeManImp+0x18,
+        // ui_states at CSMenuManImp+0x90, 0x46 entries, bit0=created bit1=visible.
+        // This is the game's authoritative per-element UI visibility state.
+        auto&& menuMan = RPM<uintptr_t>((uintptr_t)feMan + 0x18);
+        line += " ui=";
+        if (menuMan)
+        {
+            for (size_t u = 0; u < 0x46; u += 1)
+            {
+                auto&& st = RPM<uint8_t>(menuMan + 0x90 + u);
+                if (st != 0)
+                {
+                    line += std::to_string(u) + ":" + std::to_string(st) + " ";
+                }
+            }
+        }
+
         Logger::log(line);
     }
 
