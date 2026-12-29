@@ -544,11 +544,39 @@ namespace ER
         if (cutsceneProbe)
             g_postureUI->probeCutsceneState(worldChar, feMan, playerModuleBag);
 
-        // verified via probe logs on Godrick's phase transition: while a cutscene plays the
-        // player is locked into scripted animations of the 25030000 series; combat ids never
-        // fall into this range (regular combat ids stay below ~3M)
+        // Cutscene detection with hysteresis. Multi-stage transitions (verified on Godrick)
+        // alternate scripted player animations of the 25030000 series with short free windows
+        // where the player attacks but the boss is invincible (hp unchanged). Keep hiding for a
+        // grace period after the scripted window ends; a changed boss hp proves combat is live again.
         auto&& playerAnim = readCurrentAnimation(playerModuleBag);
-        auto&& cutscene = playerAnim >= 25000000 && playerAnim < 26000000;
+        bool animInCutsceneRange = playerAnim >= 25000000 && playerAnim < 26000000;
+
+        int bossHp = INT_MIN;
+        for (IndexType i = 0; i < BOSS_CHR_ARRAY_LEN; i++)
+        {
+            auto&& entityHandle = feMan->bossHpBars[i].bossHandle;
+            if (entityHandle == __UINT64_MAX__)
+                continue;
+
+            auto&& chrIns = g_Hooking->GetChrInsFromHandleFunc(worldChar, &entityHandle);
+            auto&& moduleBag = chrIns ? RPM<GameData::ChrModuleBag*>((uintptr_t)&chrIns->chrModulelBag) : nullptr;
+            auto&& statModule = moduleBag ? RPM<GameData::StatModule*>((uintptr_t)&moduleBag->statModule) : nullptr;
+            if (statModule)
+                bossHp = RPM<int>((uintptr_t)&statModule->health);
+            break;
+        }
+
+        auto&& now = std::chrono::steady_clock::now();
+        if (animInCutsceneRange)
+            g_postureUI->cutsceneLastSeen = now;
+
+        bool bossHpChanged = bossHp != g_postureUI->lastBossHp && bossHp != INT_MIN && g_postureUI->lastBossHp != INT_MIN;
+        if (bossHpChanged && !animInCutsceneRange)
+            g_postureUI->cutsceneLastSeen = std::chrono::steady_clock::time_point{};
+        g_postureUI->lastBossHp = bossHp;
+
+        bool cutscene = animInCutsceneRange ||
+            (g_postureUI->cutsceneLastSeen != std::chrono::steady_clock::time_point{} && now - g_postureUI->cutsceneLastSeen < std::chrono::seconds(12));
 
         if (cutscene != g_postureUI->inCutscene)
             Logger::log(cutscene ? "Cutscene detected - not rendering bars" : "Cutscene ended - rendering bars");
