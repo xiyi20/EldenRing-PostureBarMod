@@ -92,9 +92,6 @@ namespace ER
             ImGui::GetBackgroundDrawList()->AddRect(ImVec2(ScreenParams::posX, ScreenParams::posY), ImVec2(ScreenParams::posX + adjustedViewportX, ScreenParams::posY + adjustedViewportY), ImColor(255, 255, 255,255), 0, 0, 1.0f);
         }
 
-        if (cutsceneProbe)
-            drawProbeOverlay();
-
         if (isMenuOpen())
             return;
 
@@ -444,53 +441,66 @@ namespace ER
         return open;
     }
 
-    void PostureBarUI::updateProbeState(GameData::CSFeManImp* feMan, GameData::ChrModuleBag* playerModuleBag)
+    void PostureBarUI::probeCutsceneState(GameData::CSFeManImp* feMan, GameData::ChrModuleBag* playerModuleBag)
     {
-        // collects values into plain members only: no file I/O, and no reads of pointers the mod does not
-        // already use elsewhere (unverified offsets raise SEH exceptions on every access, which is very slow)
-        auto&& p = probeState;
+        // sample at most twice per second: some of these fields change every tick during
+        // normal gameplay and every log line is a synchronous file write on the game thread
+        auto&& now = std::chrono::steady_clock::now();
+        if (now - probeLastSample < std::chrono::milliseconds(500))
+            return;
+        probeLastSample = now;
+
+        static int ids[BOSS_CHR_ARRAY_LEN] = { INT_MIN, INT_MIN, INT_MIN };
+        static bool shown[BOSS_CHR_ARRAY_LEN] = { false, false, false };
+        static float times[BOSS_CHR_ARRAY_LEN] = { -1.0f, -1.0f, -1.0f };
+        static uint32_t menus[3] = { 0, 0, 0 };
+        static bool loading = false;
+        static int playerAnim = INT_MIN;
 
         for (IndexType i = 0; i < BOSS_CHR_ARRAY_LEN; i++)
         {
             auto&& bar = feMan->bossHpBars[i];
-            p.bossHandle[i] = bar.bossHandle;
-            p.bossDisplayId[i] = bar.displayId;
-            p.bossDisplayTime[i] = bar.displayTime;
-            p.bossDamage[i] = bar.currentDisplayDamage;
-        }
-
-        p.menu[0] = g_Hooking->menuState1 ? RPM<uint32_t>(g_Hooking->menuState1) : 0;
-        p.menu[1] = g_Hooking->menuState2 ? RPM<uint32_t>(g_Hooking->menuState2) : 0;
-        p.menu[2] = g_Hooking->menuState3 ? RPM<uint32_t>(g_Hooking->menuState3) : 0;
-        p.loading = g_Hooking->isLoading ? RPM<bool>(g_Hooking->isLoading) : false;
-
-        auto&& statModule = playerModuleBag ? RPM<GameData::StatModule*>((uintptr_t)&playerModuleBag->statModule) : nullptr;
-        p.playerHealth = statModule ? RPM<int>((uintptr_t)&statModule->health) : 0;
-
-        p.valid = true;
-    }
-
-    void PostureBarUI::drawProbeOverlay()
-    {
-        if (!probeState.valid)
-            return;
-
-        auto& p = probeState;
-        float y = 20.0f;
-
-        for (IndexType i = 0; i < BOSS_CHR_ARRAY_LEN; i++)
-        {
-            if (p.bossHandle[i] == __UINT64_MAX__)
+            if (bar.bossHandle == __UINT64_MAX__)
                 continue;
 
-            auto timeStr = std::to_string(p.bossDisplayTime[i]);
-            ImGui::GetBackgroundDrawList()->AddText(ImVec2(20, y), ImColor(255, 255, 0, 255),
-                ("Boss" + std::to_string(i) + " id:" + std::to_string(p.bossDisplayId[i]) + " t:" + timeStr.substr(0, 6) + " dmg:" + std::to_string(p.bossDamage[i])).c_str());
-            y += 20.0f;
+            // displayTime runs continuously while the bar is up: only report crossings to/from hidden
+            auto&& isShown = bar.displayTime > 0.0f;
+            if (bar.displayId != ids[i] || isShown != shown[i])
+            {
+                Logger::log("Probe bossBar[" + std::to_string(i) + "]: displayId " + std::to_string(ids[i]) + " -> " + std::to_string(bar.displayId) +
+                    ", displayTime " + std::to_string(times[i]) + " -> " + std::to_string(bar.displayTime) +
+                    ", displayDamage " + std::to_string(bar.currentDisplayDamage));
+
+                ids[i] = bar.displayId;
+                shown[i] = isShown;
+                times[i] = bar.displayTime;
+            }
         }
 
-        ImGui::GetBackgroundDrawList()->AddText(ImVec2(20, y), ImColor(0, 255, 255, 255),
-            ("Menu: " + std::to_string(p.menu[0]) + " " + std::to_string(p.menu[1]) + " " + std::to_string(p.menu[2]) + " Load:" + std::to_string(p.loading) + " HP:" + std::to_string(p.playerHealth)).c_str());
+        uint32_t curMenus[3] = { RPM<uint32_t>(g_Hooking->menuState1), RPM<uint32_t>(g_Hooking->menuState2), RPM<uint32_t>(g_Hooking->menuState3) };
+        for (int m = 0; m < 3; m++)
+        {
+            if (curMenus[m] != menus[m])
+            {
+                Logger::log("Probe menuState" + std::to_string(m + 1) + ": " + std::to_string(menus[m]) + " -> " + std::to_string(curMenus[m]));
+                menus[m] = curMenus[m];
+            }
+        }
+
+        auto&& isLoad = RPM<bool>(g_Hooking->isLoading);
+        if (isLoad != loading)
+        {
+            Logger::log("Probe isLoading: " + std::to_string(loading) + " -> " + std::to_string(isLoad));
+            loading = isLoad;
+        }
+
+        auto&& animModule = playerModuleBag ? RPM<GameData::Module0x18*>((uintptr_t)&playerModuleBag->animModule) : nullptr;
+        auto&& anim = animModule ? RPM<int>((uintptr_t)&animModule->currentAnimation) : INT_MIN;
+        if (anim != playerAnim)
+        {
+            Logger::log("Probe playerAnimation: " + std::to_string(playerAnim) + " -> " + std::to_string(anim));
+            playerAnim = anim;
+        }
     }
 
     void PostureBarUI::updateUIBarStructs(uintptr_t moveMapStep, uintptr_t time)
@@ -531,7 +541,7 @@ namespace ER
         }
 
         if (cutsceneProbe)
-            g_postureUI->updateProbeState(feMan, playerModuleBag);
+            g_postureUI->probeCutsceneState(feMan, playerModuleBag);
 
         if (hideBarsOnPlayerDeath)
         {
