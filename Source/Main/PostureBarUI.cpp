@@ -559,19 +559,28 @@ namespace ER
         if (cutsceneProbe)
             g_postureUI->probeCutsceneState(worldChar, feMan, playerModuleBag);
 
-        // Cutscene gate: strictly the game's own HUD visibility state. CSMenuManImp::ui_states
+        // Cutscene gate: strictly the game's own UI visibility state. CSMenuManImp::ui_states
         // (menu_man at CSFeManImp+0x18, ui_states at CSMenuManImp+0x90; 1 byte per element,
-        // bit0=created, bit1=visible). Elements 7/18/26 are the player HUD widgets and all lose
-        // the visible bit only while a real cinematic plays (verified via probe on 2.7.2).
+        // bit0=created, bit1=visible). Probe logs on 2.7.2 show two independent signals:
+        //  - elements 7/18/26 (player HUD) all lose the visible bit only in full cinematics
+        //    (death fade-to-black); they stay visible during boss phase transitions.
+        //  - element 12 is the boss health bar widget: visible (3) throughout boss combat and
+        //    flips to created-but-hidden (1) exactly while a phase-transition cinematic plays,
+        //    while the boss-combat HUD elements 18/26 stay visible.
+        // Gate on either: full cinematic, or boss bar hidden while boss combat HUD is active.
         auto&& menuMan = RPM<uintptr_t>((uintptr_t)feMan + 0x18);
         bool cutscene = false;
 
         if (menuMan)
         {
             auto&& s7 = RPM<uint8_t>(menuMan + 0x90 + 7);
+            auto&& s12 = RPM<uint8_t>(menuMan + 0x90 + 12);
             auto&& s18 = RPM<uint8_t>(menuMan + 0x90 + 18);
             auto&& s26 = RPM<uint8_t>(menuMan + 0x90 + 26);
-            cutscene = s7 != 0 && s18 != 0 && s26 != 0 && (s7 & 2) == 0 && (s18 & 2) == 0 && (s26 & 2) == 0;
+            bool playerHudHidden = s7 != 0 && s18 != 0 && s26 != 0 && (s7 & 2) == 0 && (s18 & 2) == 0 && (s26 & 2) == 0;
+            bool bossBarHidden = (s12 & 1) != 0 && (s12 & 2) == 0;
+            bool bossHudActive = (s18 & 3) == 3 || (s26 & 3) == 3;
+            cutscene = playerHudHidden || (bossBarHidden && bossHudActive);
         }
 
         if (cutscene != g_postureUI->inCutscene)
