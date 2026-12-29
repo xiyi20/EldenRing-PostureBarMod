@@ -303,6 +303,9 @@ namespace ER
 
         bool isMenuOpen();
 
+        // logs every state change of candidate cutscene signals, to find a reliable gate
+        void probeCutsceneState(GameData::CSFeManImp* feMan, GameData::ChrModuleBag* playerModuleBag);
+
         // Hooked func on update of in game UI bars
         static void updateUIBarStructs(uintptr_t moveMapStep, uintptr_t time);
         static inline void (*updateUIBarStructsOriginal)(uintptr_t, uintptr_t);

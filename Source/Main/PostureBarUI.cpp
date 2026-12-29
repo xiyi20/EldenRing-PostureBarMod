@@ -441,6 +441,59 @@ namespace ER
         return open;
     }
 
+    void PostureBarUI::probeCutsceneState(GameData::CSFeManImp* feMan, GameData::ChrModuleBag* playerModuleBag)
+    {
+        static int ids[BOSS_CHR_ARRAY_LEN] = { -2, -2, -2 };
+        static float times[BOSS_CHR_ARRAY_LEN] = { -1.0f, -1.0f, -1.0f };
+        static int damages[BOSS_CHR_ARRAY_LEN] = { -2, -2, -2 };
+        static uint32_t menus[3] = { 0, 0, 0 };
+        static bool loading = false;
+        static int playerAnim = -1;
+
+        for (IndexType i = 0; i < BOSS_CHR_ARRAY_LEN; i++)
+        {
+            auto&& bar = feMan->bossHpBars[i];
+            if (bar.bossHandle == __UINT64_MAX__)
+                continue;
+
+            if (bar.displayId != ids[i] || bar.displayTime != times[i] || bar.currentDisplayDamage != damages[i])
+            {
+                Logger::log("Probe bossBar[" + std::to_string(i) + "]: displayId " + std::to_string(ids[i]) + " -> " + std::to_string(bar.displayId) +
+                    ", displayTime " + std::to_string(times[i]) + " -> " + std::to_string(bar.displayTime) +
+                    ", displayDamage " + std::to_string(damages[i]) + " -> " + std::to_string(bar.currentDisplayDamage));
+
+                ids[i] = bar.displayId;
+                times[i] = bar.displayTime;
+                damages[i] = bar.currentDisplayDamage;
+            }
+        }
+
+        uint32_t curMenus[3] = { RPM<uint32_t>(g_Hooking->menuState1), RPM<uint32_t>(g_Hooking->menuState2), RPM<uint32_t>(g_Hooking->menuState3) };
+        for (int m = 0; m < 3; m++)
+        {
+            if (curMenus[m] != menus[m])
+            {
+                Logger::log("Probe menuState" + std::to_string(m + 1) + ": " + std::to_string(menus[m]) + " -> " + std::to_string(curMenus[m]));
+                menus[m] = curMenus[m];
+            }
+        }
+
+        auto&& isLoad = RPM<bool>(g_Hooking->isLoading);
+        if (isLoad != loading)
+        {
+            Logger::log("Probe isLoading: " + std::to_string(loading) + " -> " + std::to_string(isLoad));
+            loading = isLoad;
+        }
+
+        auto&& animModule = playerModuleBag ? RPM<GameData::Module0x18*>((uintptr_t)&playerModuleBag->animModule) : nullptr;
+        auto&& anim = animModule ? RPM<int>((uintptr_t)&animModule->currentAnimation) : -1;
+        if (anim != playerAnim)
+        {
+            Logger::log("Probe playerAnimation: " + std::to_string(playerAnim) + " -> " + std::to_string(anim));
+            playerAnim = anim;
+        }
+    }
+
     void PostureBarUI::updateUIBarStructs(uintptr_t moveMapStep, uintptr_t time)
     {
         updateUIBarStructsOriginal(moveMapStep, time);
@@ -477,6 +530,9 @@ namespace ER
             auto&& chrIns = g_Hooking->GetChrInsFromHandleFunc(worldChar, &playerHandle);
             playerModuleBag = chrIns ? RPM<GameData::ChrModuleBag*>((uintptr_t)&chrIns->chrModulelBag) : nullptr;
         }
+
+        if (cutsceneProbe)
+            probeCutsceneState(feMan, playerModuleBag);
 
         if (hideBarsOnPlayerDeath)
         {

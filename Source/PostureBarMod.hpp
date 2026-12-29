@@ -29,6 +29,7 @@ namespace ER
     inline bool hideBarsOnMenu = true;
     inline bool hideBarsOnPlayerDeath = true;
     inline bool hideBarsOnCutscene = true;
+    inline bool cutsceneProbe = false;
 }
 
 void MainThread();

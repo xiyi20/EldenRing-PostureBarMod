@@ -219,6 +219,7 @@ bool loadIni()
         //-----------------------------------------------------------------------------------
         Logger::useLogger = ini["Debug"].get("Log") == "true";
         offsetTesting = ini["Debug"].get("OffsetTest") == "true";
+        cutsceneProbe = ini["Debug"].get("CutsceneProbe") == "true";
     }
     catch(const std::exception& e)
     {
@@ -329,6 +330,7 @@ bool loadIni()
     Logger::log("\tDebug:");
     Logger::log("\t\tLog: " + std::to_string(Logger::useLogger));
     Logger::log("\t\tOffsetTest: " + std::to_string(offsetTesting));
+    Logger::log("\t\tCutsceneProbe: " + std::to_string(cutsceneProbe));
 
     return true;
 }
