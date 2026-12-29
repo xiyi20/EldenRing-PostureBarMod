@@ -443,6 +443,13 @@ namespace ER
 
     void PostureBarUI::probeCutsceneState(GameData::CSFeManImp* feMan, GameData::ChrModuleBag* playerModuleBag)
     {
+        // Logger::log flushes to disk synchronously, so probe at 4Hz max: continuous fields
+        // (displayTime, damage, animation) would otherwise flush dozens of lines per second and stall the game thread
+        auto&& now = std::chrono::steady_clock::now();
+        if (now - lastProbeCheck < std::chrono::milliseconds(250))
+            return;
+        lastProbeCheck = now;
+
         static int ids[BOSS_CHR_ARRAY_LEN] = { -2, -2, -2 };
         static float times[BOSS_CHR_ARRAY_LEN] = { -1.0f, -1.0f, -1.0f };
         static int damages[BOSS_CHR_ARRAY_LEN] = { -2, -2, -2 };
