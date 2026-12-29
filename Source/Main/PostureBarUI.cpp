@@ -95,12 +95,12 @@ namespace ER
         if (isMenuOpen())
             return;
 
-        if (hideBarsOnPlayerDeath && playerDead)
+        if (playerDead)
             return;
 
         // inCutscene: player locked in a scripted cutscene animation (phase transitions);
         // timeout: game stopped refreshing UI bar data (avoids bars persisting after fights)
-        if (hideBarsOnCutscene && (inCutscene || std::chrono::steady_clock::now() - lastGameUpdate > std::chrono::milliseconds(500)))
+        if (inCutscene || std::chrono::steady_clock::now() - lastGameUpdate > std::chrono::milliseconds(500))
             return;
         
         if (PlayerPostureBarData::drawBar)
@@ -544,30 +544,24 @@ namespace ER
         if (cutsceneProbe)
             g_postureUI->probeCutsceneState(worldChar, feMan, playerModuleBag);
 
-        if (hideBarsOnCutscene)
-        {
-            // verified via probe logs on Godrick's phase transition: while a cutscene plays the
-            // player is locked into scripted animations of the 25030000 series; combat ids never
-            // fall into this range (regular combat ids stay below ~3M)
-            auto&& playerAnim = readCurrentAnimation(playerModuleBag);
-            auto&& cutscene = playerAnim >= 25000000 && playerAnim < 26000000;
+        // verified via probe logs on Godrick's phase transition: while a cutscene plays the
+        // player is locked into scripted animations of the 25030000 series; combat ids never
+        // fall into this range (regular combat ids stay below ~3M)
+        auto&& playerAnim = readCurrentAnimation(playerModuleBag);
+        auto&& cutscene = playerAnim >= 25000000 && playerAnim < 26000000;
 
-            if (cutscene != g_postureUI->inCutscene)
-                Logger::log(cutscene ? "Cutscene detected - not rendering bars" : "Cutscene ended - rendering bars");
+        if (cutscene != g_postureUI->inCutscene)
+            Logger::log(cutscene ? "Cutscene detected - not rendering bars" : "Cutscene ended - rendering bars");
 
-            g_postureUI->inCutscene = cutscene;
-        }
+        g_postureUI->inCutscene = cutscene;
 
-        if (hideBarsOnPlayerDeath)
-        {
-            auto&& statModule = playerModuleBag ? RPM<GameData::StatModule*>((uintptr_t)&playerModuleBag->statModule) : nullptr;
-            auto&& dead = statModule ? RPM<int>((uintptr_t)&statModule->health) <= 0 : false;
+        auto&& statModule = playerModuleBag ? RPM<GameData::StatModule*>((uintptr_t)&playerModuleBag->statModule) : nullptr;
+        auto&& dead = statModule ? RPM<int>((uintptr_t)&statModule->health) <= 0 : false;
 
-            if (dead != g_postureUI->playerDead)
-                Logger::log(dead ? "Player is dead - not rendering bars" : "Player is alive - rendering bars", LogLevel::Debug);
+        if (dead != g_postureUI->playerDead)
+            Logger::log(dead ? "Player is dead - not rendering bars" : "Player is alive - rendering bars", LogLevel::Debug);
 
-            g_postureUI->playerDead = dead;
-        }
+        g_postureUI->playerDead = dead;
 
         if (PlayerPostureBarData::drawBar)
         {
