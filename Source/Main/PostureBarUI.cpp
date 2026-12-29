@@ -451,7 +451,7 @@ namespace ER
         auto&& now = std::chrono::steady_clock::now();
         auto seconds = std::chrono::duration_cast<std::chrono::milliseconds>(now - probeStart).count() / 1000.0f;
 
-        auto append = [&buffer, seconds](const std::string& line)
+        auto append = [seconds](const std::string& line)
         {
             if (buffer.size() < 256 * 1024)
                 buffer += "Probe t=" + std::to_string(seconds) + "s " + line + "\n";
