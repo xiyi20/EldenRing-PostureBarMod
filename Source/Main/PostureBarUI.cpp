@@ -99,8 +99,9 @@ namespace ER
             return;
 
         // game stops refreshing UI bar data during transitions, cached bars would
-        // otherwise persist; inCutscene covers boss cutscenes where updates keep running
-        if (hideBarsOnCutscene && (inCutscene || std::chrono::steady_clock::now() - lastGameUpdate > std::chrono::milliseconds(500)))
+        // otherwise persist; per-bar cutscene hiding is handled via the game's own
+        // boss bar display state in the update loop below
+        if (hideBarsOnCutscene && std::chrono::steady_clock::now() - lastGameUpdate > std::chrono::milliseconds(500))
             return;
         
         if (PlayerPostureBarData::drawBar)
@@ -419,10 +420,8 @@ namespace ER
         ImGui::GetBackgroundDrawList()->AddConvexPolyFilled(circlePoints.Data, circlePoints.Size, color);
     }
 
-    // animation ids used by in-game cutscene performances (e.g. 814040000) are far larger
-    // than regular combat animation ids (verified via probe logs, combat ids stay below 3M)
-    static constexpr int cutsceneAnimIdMin = 100000000;
-
+    // reads a character's current animation id, used by the probe; animation ids alone
+    // proved unreliable as a cutscene signal (combat can use ids >= 1e8 too)
     int readCurrentAnimation(GameData::ChrModuleBag* moduleBag)
     {
         auto&& animModule = moduleBag ? RPM<GameData::Module0x18*>((uintptr_t)&moduleBag->animModule) : nullptr;
@@ -537,27 +536,6 @@ namespace ER
         if (cutsceneProbe)
             g_postureUI->probeCutsceneState(worldChar, feMan, playerModuleBag);
 
-        if (hideBarsOnCutscene)
-        {
-            bool cutscene = readCurrentAnimation(playerModuleBag) >= cutsceneAnimIdMin;
-
-            for (IndexType i = 0; i < BOSS_CHR_ARRAY_LEN && !cutscene; i++)
-            {
-                auto&& entityHandle = feMan->bossHpBars[i].bossHandle;
-                if (entityHandle == __UINT64_MAX__)
-                    continue;
-
-                auto&& chrIns = g_Hooking->GetChrInsFromHandleFunc(worldChar, &entityHandle);
-                if (readCurrentAnimation(chrIns) >= cutsceneAnimIdMin)
-                    cutscene = true;
-            }
-
-            if (cutscene != g_postureUI->inCutscene)
-                Logger::log(cutscene ? "Boss cutscene detected - not rendering bars" : "Boss cutscene ended - rendering bars");
-
-            g_postureUI->inCutscene = cutscene;
-        }
-
         if (hideBarsOnPlayerDeath)
         {
             auto&& statModule = playerModuleBag ? RPM<GameData::StatModule*>((uintptr_t)&playerModuleBag->statModule) : nullptr;
@@ -634,7 +612,16 @@ namespace ER
                 bossPostureBarData.entityHandle = entityHandle;
                 bossPostureBarData.displayId = feMan->bossHpBars[i].displayId;
                 bossPostureBarData.isStamina = BossPostureBarData::useStaminaForNPC && chrIns->modelNumber == 0;
-                bossPostureBarData.isVisible = chrIns->chrModulelBag->statModule->health > 0;
+
+                // the game's own boss bar display state is the reliable cutscene signal: displayTime
+                // only counts while the game shows its bar and stays 0 during cutscenes; a short
+                // grace period avoids flicker when displayTime resets between damage events
+                if (feMan->bossHpBars[i].displayTime > 0.0f)
+                    g_postureUI->bossBarLastShown[i] = timePoint;
+
+                auto&& barShownRecently = timePoint - g_postureUI->bossBarLastShown[i] < std::chrono::milliseconds(1000);
+
+                bossPostureBarData.isVisible = chrIns->chrModulelBag->statModule->health > 0 && (!hideBarsOnCutscene || barShownRecently);
 
                 bossPostureBarData.barDatas[EERDataType::Stagger].SetValue(chrIns->chrModulelBag->staggerModule->stagger, chrIns->chrModulelBag->staggerModule->staggerMax);
                 bossPostureBarData.barDatas[EERDataType::Stamina].SetValue(chrIns->chrModulelBag->statModule->stamina, chrIns->chrModulelBag->statModule->staminaMax);
