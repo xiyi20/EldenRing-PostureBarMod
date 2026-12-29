@@ -443,12 +443,19 @@ namespace ER
 
     void PostureBarUI::probeCutsceneState(GameData::CSFeManImp* feMan, GameData::ChrModuleBag* playerModuleBag)
     {
-        // Logger::log flushes to disk synchronously, so probe at 4Hz max: continuous fields
-        // (displayTime, damage, animation) would otherwise flush dozens of lines per second and stall the game thread
+        // Logger::log flushes to disk synchronously (and AV software hooks every write), so probe changes are
+        // recorded into an in-memory buffer and flushed to the log at most once every 5 seconds
+        static std::string buffer;
+        static auto probeStart = std::chrono::steady_clock::now();
+
         auto&& now = std::chrono::steady_clock::now();
-        if (now - lastProbeCheck < std::chrono::milliseconds(250))
-            return;
-        lastProbeCheck = now;
+        auto seconds = std::chrono::duration_cast<std::chrono::milliseconds>(now - probeStart).count() / 1000.0f;
+
+        auto append = [&buffer, seconds](const std::string& line)
+        {
+            if (buffer.size() < 256 * 1024)
+                buffer += "Probe t=" + std::to_string(seconds) + "s " + line + "\n";
+        };
 
         static int ids[BOSS_CHR_ARRAY_LEN] = { -2, -2, -2 };
         static float times[BOSS_CHR_ARRAY_LEN] = { -1.0f, -1.0f, -1.0f };
@@ -465,7 +472,7 @@ namespace ER
 
             if (bar.displayId != ids[i] || bar.displayTime != times[i] || bar.currentDisplayDamage != damages[i])
             {
-                Logger::log("Probe bossBar[" + std::to_string(i) + "]: displayId " + std::to_string(ids[i]) + " -> " + std::to_string(bar.displayId) +
+                append("bossBar[" + std::to_string(i) + "]: displayId " + std::to_string(ids[i]) + " -> " + std::to_string(bar.displayId) +
                     ", displayTime " + std::to_string(times[i]) + " -> " + std::to_string(bar.displayTime) +
                     ", displayDamage " + std::to_string(damages[i]) + " -> " + std::to_string(bar.currentDisplayDamage));
 
@@ -480,7 +487,7 @@ namespace ER
         {
             if (curMenus[m] != menus[m])
             {
-                Logger::log("Probe menuState" + std::to_string(m + 1) + ": " + std::to_string(menus[m]) + " -> " + std::to_string(curMenus[m]));
+                append("menuState" + std::to_string(m + 1) + ": " + std::to_string(menus[m]) + " -> " + std::to_string(curMenus[m]));
                 menus[m] = curMenus[m];
             }
         }
@@ -488,7 +495,7 @@ namespace ER
         auto&& isLoad = RPM<bool>(g_Hooking->isLoading);
         if (isLoad != loading)
         {
-            Logger::log("Probe isLoading: " + std::to_string(loading) + " -> " + std::to_string(isLoad));
+            append("isLoading: " + std::to_string(loading) + " -> " + std::to_string(isLoad));
             loading = isLoad;
         }
 
@@ -496,8 +503,18 @@ namespace ER
         auto&& anim = animModule ? RPM<int>((uintptr_t)&animModule->currentAnimation) : -1;
         if (anim != playerAnim)
         {
-            Logger::log("Probe playerAnimation: " + std::to_string(playerAnim) + " -> " + std::to_string(anim));
+            append("playerAnimation: " + std::to_string(playerAnim) + " -> " + std::to_string(anim));
             playerAnim = anim;
+        }
+
+        if (now - lastProbeCheck >= std::chrono::seconds(5))
+        {
+            if (!buffer.empty())
+            {
+                Logger::log(buffer);
+                buffer.clear();
+            }
+            lastProbeCheck = now;
         }
     }
 
