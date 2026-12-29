@@ -532,7 +532,7 @@ namespace ER
         }
 
         if (cutsceneProbe)
-            probeCutsceneState(feMan, playerModuleBag);
+            g_postureUI->probeCutsceneState(feMan, playerModuleBag);
 
         if (hideBarsOnPlayerDeath)
         {
