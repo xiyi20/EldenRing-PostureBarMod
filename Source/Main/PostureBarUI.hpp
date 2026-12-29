@@ -1,5 +1,6 @@
 #pragma once
 #include "../Common.hpp"
+#include "Hooking.hpp"
 
 namespace ER 
 {
