@@ -544,42 +544,10 @@ namespace ER
         if (cutsceneProbe)
             g_postureUI->probeCutsceneState(worldChar, feMan, playerModuleBag);
 
-        // Cutscene detection, primary signal: CSFeManImp::hud_state (offset 0x78, layout verified
-        // against eldenring-rs where enemy tag data sits at the same 0x59F0 as our entityHpBars).
-        // HideAll(0) means the game fully hides its own HUD - cutscenes and death screens.
-        // Secondary: scripted player animation ids of the 25030000 series (covers multi-stage
-        // transitions like Godrick where hud_state flickers between stages).
-        auto&& hudState = RPM<uint8_t>((uintptr_t)feMan + 0x78);
-        auto&& playerAnim = readCurrentAnimation(playerModuleBag);
-        bool animInCutsceneRange = playerAnim >= 25000000 && playerAnim < 26000000;
-        bool hudHidden = hudState == 0;
-
-        int bossHp = INT_MIN;
-        for (IndexType i = 0; i < BOSS_CHR_ARRAY_LEN; i++)
-        {
-            auto&& entityHandle = feMan->bossHpBars[i].bossHandle;
-            if (entityHandle == __UINT64_MAX__)
-                continue;
-
-            auto&& chrIns = g_Hooking->GetChrInsFromHandleFunc(worldChar, &entityHandle);
-            auto&& moduleBag = chrIns ? RPM<GameData::ChrModuleBag*>((uintptr_t)&chrIns->chrModulelBag) : nullptr;
-            auto&& statModule = moduleBag ? RPM<GameData::StatModule*>((uintptr_t)&moduleBag->statModule) : nullptr;
-            if (statModule)
-                bossHp = RPM<int>((uintptr_t)&statModule->health);
-            break;
-        }
-
-        auto&& now = std::chrono::steady_clock::now();
-        if (animInCutsceneRange || hudHidden)
-            g_postureUI->cutsceneLastSeen = now;
-
-        bool bossHpChanged = bossHp != g_postureUI->lastBossHp && bossHp != INT_MIN && g_postureUI->lastBossHp != INT_MIN;
-        if (bossHpChanged && !animInCutsceneRange && !hudHidden)
-            g_postureUI->cutsceneLastSeen = std::chrono::steady_clock::time_point{};
-        g_postureUI->lastBossHp = bossHp;
-
-        bool cutscene = hudHidden || animInCutsceneRange ||
-            (g_postureUI->cutsceneLastSeen != std::chrono::steady_clock::time_point{} && now - g_postureUI->cutsceneLastSeen < std::chrono::seconds(12));
+        // Direct cutscene signal: CSFeManImp::hud_state (offset 0x78) == HideAll(0) means the
+        // game is fully hiding its own HUD (cutscenes, death screens); layout verified against
+        // eldenring-rs, whose enemy tag data sits at the same 0x59F0 as our entityHpBars
+        bool cutscene = RPM<uint8_t>((uintptr_t)feMan + 0x78) == 0;
 
         if (cutscene != g_postureUI->inCutscene)
             Logger::log(cutscene ? "Cutscene detected - not rendering bars" : "Cutscene ended - rendering bars");

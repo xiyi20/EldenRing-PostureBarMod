@@ -323,8 +323,6 @@ namespace ER
 
         bool menuOpenCached = false;
         bool inCutscene = false;
-        std::chrono::steady_clock::time_point cutsceneLastSeen{};
-        int lastBossHp = INT_MIN;
         std::chrono::steady_clock::time_point menuLastCheck{};
         std::chrono::steady_clock::time_point lastGameUpdate{};
         std::chrono::steady_clock::time_point probeLastSample{};
