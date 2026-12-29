@@ -462,7 +462,7 @@ namespace ER
             return;
         probeLastSample = now;
 
-        std::string line = "Snap pAnim=" + std::to_string(readCurrentAnimation(playerModuleBag));
+        std::string line = "Snap hud=" + std::to_string(RPM<uint8_t>((uintptr_t)feMan + 0x78)) + " pAnim=" + std::to_string(readCurrentAnimation(playerModuleBag));
 
         static const char* hexDigits = "0123456789ABCDEF";
 
@@ -544,12 +544,15 @@ namespace ER
         if (cutsceneProbe)
             g_postureUI->probeCutsceneState(worldChar, feMan, playerModuleBag);
 
-        // Cutscene detection with hysteresis. Multi-stage transitions (verified on Godrick)
-        // alternate scripted player animations of the 25030000 series with short free windows
-        // where the player attacks but the boss is invincible (hp unchanged). Keep hiding for a
-        // grace period after the scripted window ends; a changed boss hp proves combat is live again.
+        // Cutscene detection, primary signal: CSFeManImp::hud_state (offset 0x78, layout verified
+        // against eldenring-rs where enemy tag data sits at the same 0x59F0 as our entityHpBars).
+        // HideAll(0) means the game fully hides its own HUD - cutscenes and death screens.
+        // Secondary: scripted player animation ids of the 25030000 series (covers multi-stage
+        // transitions like Godrick where hud_state flickers between stages).
+        auto&& hudState = RPM<uint8_t>((uintptr_t)feMan + 0x78);
         auto&& playerAnim = readCurrentAnimation(playerModuleBag);
         bool animInCutsceneRange = playerAnim >= 25000000 && playerAnim < 26000000;
+        bool hudHidden = hudState == 0;
 
         int bossHp = INT_MIN;
         for (IndexType i = 0; i < BOSS_CHR_ARRAY_LEN; i++)
@@ -567,15 +570,15 @@ namespace ER
         }
 
         auto&& now = std::chrono::steady_clock::now();
-        if (animInCutsceneRange)
+        if (animInCutsceneRange || hudHidden)
             g_postureUI->cutsceneLastSeen = now;
 
         bool bossHpChanged = bossHp != g_postureUI->lastBossHp && bossHp != INT_MIN && g_postureUI->lastBossHp != INT_MIN;
-        if (bossHpChanged && !animInCutsceneRange)
+        if (bossHpChanged && !animInCutsceneRange && !hudHidden)
             g_postureUI->cutsceneLastSeen = std::chrono::steady_clock::time_point{};
         g_postureUI->lastBossHp = bossHp;
 
-        bool cutscene = animInCutsceneRange ||
+        bool cutscene = hudHidden || animInCutsceneRange ||
             (g_postureUI->cutsceneLastSeen != std::chrono::steady_clock::time_point{} && now - g_postureUI->cutsceneLastSeen < std::chrono::seconds(12));
 
         if (cutscene != g_postureUI->inCutscene)
