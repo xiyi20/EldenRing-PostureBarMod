@@ -559,27 +559,20 @@ namespace ER
         if (cutsceneProbe)
             g_postureUI->probeCutsceneState(worldChar, feMan, playerModuleBag);
 
-        // Cutscene gate: two direct state reads ORed (no timers/hysteresis/hp heuristics).
-        // 1) ui_states (CSMenuManImp+0x90; menu_man at CSFeManImp+0x18; bit0=created, bit1=visible):
-        //    elements 7/18/26 all lose the visible bit only during a real fade-to-black cinematic.
-        // 2) player currentAnimation id in the scripted 25030000 series: covers the arm-cutting
-        //    phase-transition, during which the game keeps its HUD fully visible (ui_states can't
-        //    see it). Both are instantaneous state reads, so hide/show track the game exactly.
+        // Cutscene gate: strictly the game's own HUD visibility state. CSMenuManImp::ui_states
+        // (menu_man at CSFeManImp+0x18, ui_states at CSMenuManImp+0x90; 1 byte per element,
+        // bit0=created, bit1=visible). Elements 7/18/26 are the player HUD widgets and all lose
+        // the visible bit only while a real cinematic plays (verified via probe on 2.7.2).
         auto&& menuMan = RPM<uintptr_t>((uintptr_t)feMan + 0x18);
-        bool hudHidden = false;
+        bool cutscene = false;
 
         if (menuMan)
         {
             auto&& s7 = RPM<uint8_t>(menuMan + 0x90 + 7);
             auto&& s18 = RPM<uint8_t>(menuMan + 0x90 + 18);
             auto&& s26 = RPM<uint8_t>(menuMan + 0x90 + 26);
-            hudHidden = s7 != 0 && s18 != 0 && s26 != 0 && (s7 & 2) == 0 && (s18 & 2) == 0 && (s26 & 2) == 0;
+            cutscene = s7 != 0 && s18 != 0 && s26 != 0 && (s7 & 2) == 0 && (s18 & 2) == 0 && (s26 & 2) == 0;
         }
-
-        auto&& playerAnim = readCurrentAnimation(playerModuleBag);
-        bool scriptedAnim = playerAnim >= 25000000 && playerAnim < 26000000;
-
-        bool cutscene = hudHidden || scriptedAnim;
 
         if (cutscene != g_postureUI->inCutscene)
             Logger::log(cutscene ? "Cutscene detected - not rendering bars" : "Cutscene ended - rendering bars");
