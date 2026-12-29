@@ -98,10 +98,9 @@ namespace ER
         if (hideBarsOnPlayerDeath && playerDead)
             return;
 
-        // game stops refreshing UI bar data during transitions, cached bars would
-        // otherwise persist; per-bar cutscene hiding is handled via the game's own
-        // boss bar display state in the update loop below
-        if (hideBarsOnCutscene && std::chrono::steady_clock::now() - lastGameUpdate > std::chrono::milliseconds(500))
+        // inCutscene: player locked in a scripted cutscene animation (phase transitions);
+        // timeout: game stopped refreshing UI bar data (avoids bars persisting after fights)
+        if (hideBarsOnCutscene && (inCutscene || std::chrono::steady_clock::now() - lastGameUpdate > std::chrono::milliseconds(500)))
             return;
         
         if (PlayerPostureBarData::drawBar)
@@ -544,6 +543,20 @@ namespace ER
 
         if (cutsceneProbe)
             g_postureUI->probeCutsceneState(worldChar, feMan, playerModuleBag);
+
+        if (hideBarsOnCutscene)
+        {
+            // verified via probe logs on Godrick's phase transition: while a cutscene plays the
+            // player is locked into scripted animations of the 25030000 series; combat ids never
+            // fall into this range (regular combat ids stay below ~3M)
+            auto&& playerAnim = readCurrentAnimation(playerModuleBag);
+            auto&& cutscene = playerAnim >= 25000000 && playerAnim < 26000000;
+
+            if (cutscene != g_postureUI->inCutscene)
+                Logger::log(cutscene ? "Cutscene detected - not rendering bars" : "Cutscene ended - rendering bars");
+
+            g_postureUI->inCutscene = cutscene;
+        }
 
         if (hideBarsOnPlayerDeath)
         {
