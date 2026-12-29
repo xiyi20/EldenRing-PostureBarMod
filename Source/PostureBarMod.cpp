@@ -501,7 +501,7 @@ void MainThread()
         }
 
         // reload ini settings for colors and bar toggles
-        if (GetAsyncKeyState(VK_RETURN)) {
+        if (GetAsyncKeyState(VK_RETURN) & 1) {
             loadIni();
         }
 

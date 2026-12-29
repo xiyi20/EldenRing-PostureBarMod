@@ -98,9 +98,9 @@ namespace ER
         if (hideBarsOnPlayerDeath && playerDead)
             return;
 
-        // game stops refreshing UI bar data during cutscenes / when its HUD is hidden,
-        // cached bars would otherwise persist and render over the cutscene
-        if (hideBarsOnCutscene && std::chrono::steady_clock::now() - lastGameUpdate > std::chrono::milliseconds(500))
+        // game stops refreshing UI bar data during transitions, cached bars would
+        // otherwise persist; inCutscene covers boss cutscenes where updates keep running
+        if (hideBarsOnCutscene && (inCutscene || std::chrono::steady_clock::now() - lastGameUpdate > std::chrono::milliseconds(500)))
             return;
         
         if (PlayerPostureBarData::drawBar)
@@ -419,6 +419,22 @@ namespace ER
         ImGui::GetBackgroundDrawList()->AddConvexPolyFilled(circlePoints.Data, circlePoints.Size, color);
     }
 
+    // animation ids used by in-game cutscene performances (e.g. 814040000) are far larger
+    // than regular combat animation ids (verified via probe logs, combat ids stay below 3M)
+    static constexpr int cutsceneAnimIdMin = 100000000;
+
+    int readCurrentAnimation(GameData::ChrModuleBag* moduleBag)
+    {
+        auto&& animModule = moduleBag ? RPM<GameData::Module0x18*>((uintptr_t)&moduleBag->animModule) : nullptr;
+        return animModule ? RPM<int>((uintptr_t)&animModule->currentAnimation) : 0;
+    }
+
+    int readCurrentAnimation(GameData::ChrIns* chrIns)
+    {
+        auto&& moduleBag = chrIns ? RPM<GameData::ChrModuleBag*>((uintptr_t)&chrIns->chrModulelBag) : nullptr;
+        return readCurrentAnimation(moduleBag);
+    }
+
     bool PostureBarUI::isMenuOpen()
     {
         if (!hideBarsOnMenu)
@@ -441,7 +457,7 @@ namespace ER
         return open;
     }
 
-    void PostureBarUI::probeCutsceneState(GameData::CSFeManImp* feMan, GameData::ChrModuleBag* playerModuleBag)
+    void PostureBarUI::probeCutsceneState(GameData::WorldChrMan* worldChar, GameData::CSFeManImp* feMan, GameData::ChrModuleBag* playerModuleBag)
     {
         // sample at most twice per second: some of these fields change every tick during
         // normal gameplay and every log line is a synchronous file write on the game thread
@@ -453,6 +469,7 @@ namespace ER
         static int ids[BOSS_CHR_ARRAY_LEN] = { INT_MIN, INT_MIN, INT_MIN };
         static bool shown[BOSS_CHR_ARRAY_LEN] = { false, false, false };
         static float times[BOSS_CHR_ARRAY_LEN] = { -1.0f, -1.0f, -1.0f };
+        static int bossAnims[BOSS_CHR_ARRAY_LEN] = { INT_MIN, INT_MIN, INT_MIN };
         static uint32_t menus[3] = { 0, 0, 0 };
         static bool loading = false;
         static int playerAnim = INT_MIN;
@@ -475,6 +492,14 @@ namespace ER
                 shown[i] = isShown;
                 times[i] = bar.displayTime;
             }
+
+            auto&& chrIns = g_Hooking->GetChrInsFromHandleFunc(worldChar, &bar.bossHandle);
+            auto&& anim = readCurrentAnimation(chrIns);
+            if (anim != bossAnims[i])
+            {
+                Logger::log("Probe bossAnimation[" + std::to_string(i) + "]: " + std::to_string(bossAnims[i]) + " -> " + std::to_string(anim));
+                bossAnims[i] = anim;
+            }
         }
 
         uint32_t curMenus[3] = { RPM<uint32_t>(g_Hooking->menuState1), RPM<uint32_t>(g_Hooking->menuState2), RPM<uint32_t>(g_Hooking->menuState3) };
@@ -494,8 +519,7 @@ namespace ER
             loading = isLoad;
         }
 
-        auto&& animModule = playerModuleBag ? RPM<GameData::Module0x18*>((uintptr_t)&playerModuleBag->animModule) : nullptr;
-        auto&& anim = animModule ? RPM<int>((uintptr_t)&animModule->currentAnimation) : INT_MIN;
+        auto&& anim = readCurrentAnimation(playerModuleBag);
         if (anim != playerAnim)
         {
             Logger::log("Probe playerAnimation: " + std::to_string(playerAnim) + " -> " + std::to_string(anim));
@@ -541,7 +565,28 @@ namespace ER
         }
 
         if (cutsceneProbe)
-            g_postureUI->probeCutsceneState(feMan, playerModuleBag);
+            g_postureUI->probeCutsceneState(worldChar, feMan, playerModuleBag);
+
+        if (hideBarsOnCutscene)
+        {
+            bool cutscene = readCurrentAnimation(playerModuleBag) >= cutsceneAnimIdMin;
+
+            for (IndexType i = 0; i < BOSS_CHR_ARRAY_LEN && !cutscene; i++)
+            {
+                auto&& entityHandle = feMan->bossHpBars[i].bossHandle;
+                if (entityHandle == __UINT64_MAX__)
+                    continue;
+
+                auto&& chrIns = g_Hooking->GetChrInsFromHandleFunc(worldChar, &entityHandle);
+                if (readCurrentAnimation(chrIns) >= cutsceneAnimIdMin)
+                    cutscene = true;
+            }
+
+            if (cutscene != g_postureUI->inCutscene)
+                Logger::log(cutscene ? "Boss cutscene detected - not rendering bars" : "Boss cutscene ended - rendering bars");
+
+            g_postureUI->inCutscene = cutscene;
+        }
 
         if (hideBarsOnPlayerDeath)
         {

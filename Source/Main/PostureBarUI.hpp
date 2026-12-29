@@ -305,7 +305,7 @@ namespace ER
         bool isMenuOpen();
 
         // logs every state change of candidate cutscene signals, to find a reliable gate
-        void probeCutsceneState(GameData::CSFeManImp* feMan, GameData::ChrModuleBag* playerModuleBag);
+        void probeCutsceneState(GameData::WorldChrMan* worldChar, GameData::CSFeManImp* feMan, GameData::ChrModuleBag* playerModuleBag);
 
         // Hooked func on update of in game UI bars
         static void updateUIBarStructs(uintptr_t moveMapStep, uintptr_t time);
@@ -322,6 +322,7 @@ namespace ER
         bool textureBarInit = false;
 
         bool menuOpenCached = false;
+        bool inCutscene = false;
         std::chrono::steady_clock::time_point menuLastCheck{};
         std::chrono::steady_clock::time_point lastGameUpdate{};
         std::chrono::steady_clock::time_point probeLastSample{};
